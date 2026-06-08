@@ -26,6 +26,8 @@ func main() {
 
 	flag.BoolVar(&cfg.LogFuseRust, "log-fuse", cfg.LogFuseRust, "enable fuse-rust timing logs")
 	flag.BoolVar(&cfg.LogProxy, "log-proxy", cfg.LogProxy, "enable proxy timing logs")
+	flag.BoolVar(&cfg.DisableWriteRedirect, "no-redirect", cfg.DisableWriteRedirect, "disable write redirection to primary (each proxy writes to its own container)")
+	flag.BoolVar(&cfg.DisableRenewer, "no-renewer", cfg.DisableRenewer, "disable the blue/green backup renewal loop")
 	flag.Parse()
 
 	log.Println("=== XDN Prototype ===")
@@ -160,6 +162,7 @@ func main() {
 			LockFn:    lockFn,
 			UnlockFn:  unlockFn,
 			LogTiming: cfg.LogProxy,
+			DisableWriteRedirect: cfg.DisableWriteRedirect,
 		},
 		{
 			Role:          "backup1",
@@ -169,6 +172,7 @@ func main() {
 			LockFn:   lockFn,
 			UnlockFn: unlockFn,
 			LogTiming: cfg.LogProxy,
+			DisableWriteRedirect: cfg.DisableWriteRedirect,
 		},
 		{
 			Role:          "backup2",
@@ -178,6 +182,7 @@ func main() {
 			LockFn:   lockFn,
 			UnlockFn: unlockFn,
 			LogTiming: cfg.LogProxy,
+			DisableWriteRedirect: cfg.DisableWriteRedirect,
 		},
 	})
 
@@ -199,34 +204,36 @@ func main() {
 	log.Printf("  Backup 2 → http://localhost:%d  (reads only; writes → primary)", cfg.Backup2Port)
 
 	// ── 4. Start backup renewal loop ──────────────────────────────────────
-	backupNodes := []*renewer.BackupNode{
-		{
-			Role:        "backup1",
-			BaseDir:     filepath.Join(cfg.VolumeBase, "backup1"),
-			SnapshotDir: filepath.Join(cfg.VolumeBase, "backup1", "snapshot"),
-			PortLive:    containers[1].HostPort,
-			PortLive2:   containers[1].HostPort + 100,
-		},
-		{
-			Role:        "backup2",
-			BaseDir:     filepath.Join(cfg.VolumeBase, "backup2"),
-			SnapshotDir: filepath.Join(cfg.VolumeBase, "backup2", "snapshot"),
-			PortLive:    containers[2].HostPort,
-			PortLive2:   containers[2].HostPort + 100,
-		},
-	}
+	if !cfg.DisableRenewer {
+		backupNodes := []*renewer.BackupNode{
+			{
+				Role:        "backup1",
+				BaseDir:     filepath.Join(cfg.VolumeBase, "backup1"),
+				SnapshotDir: filepath.Join(cfg.VolumeBase, "backup1", "snapshot"),
+				PortLive:    containers[1].HostPort,
+				PortLive2:   containers[1].HostPort + 100,
+			},
+			{
+				Role:        "backup2",
+				BaseDir:     filepath.Join(cfg.VolumeBase, "backup2"),
+				SnapshotDir: filepath.Join(cfg.VolumeBase, "backup2", "snapshot"),
+				PortLive:    containers[2].HostPort,
+				PortLive2:   containers[2].HostPort + 100,
+			},
+		}
 
-	initialContainers := map[string]*types.ContainerInfo{
-		"backup1": containers[1],
-		"backup2": containers[2],
-	}
+		initialContainers := map[string]*types.ContainerInfo{
+			"backup1": containers[1],
+			"backup2": containers[2],
+		}
 
-	r := renewer.New(backupNodes, mgr, p, cfg.RefreshInterval)
-	r.Start(ctx, initialContainers)
-	defer func() {
-		log.Println("Stopping renewer containers...")
-		r.Stop(context.Background())
-	}()
+		r := renewer.New(backupNodes, mgr, p, cfg.RefreshInterval)
+		r.Start(ctx, initialContainers)
+		defer func() {
+			log.Println("Stopping renewer containers...")
+			r.Stop(context.Background())
+		}()
+	}
 
 	// ── Wait for context to be cancelled (signal received) ────────────────
 	<-ctx.Done()

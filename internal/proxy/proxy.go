@@ -40,6 +40,7 @@ type NodeProxy struct {
 	totalSync        time.Duration
 	totalRequest     time.Duration
 	logTiming 	 bool
+	disableWriteRedirect bool
 }
 
 func (n *NodeProxy) getTarget() *url.URL {
@@ -83,6 +84,7 @@ type NodeConfig struct {
 	LockFn        func()
 	UnlockFn      func()
 	LogTiming     bool
+	DisableWriteRedirect bool
 }
 
 // New creates a Proxy from a list of NodeConfigs.
@@ -111,6 +113,7 @@ func New(nodes []NodeConfig) *Proxy {
 			lockFn:     n.LockFn,
 			unlockFn:   n.UnlockFn,
 			logTiming:  n.LogTiming,
+			disableWriteRedirect: n.DisableWriteRedirect,
 		})
 	}
 	return &Proxy{nodes: nodeProxies}
@@ -176,7 +179,7 @@ func (n *NodeProxy) handle(w http.ResponseWriter, r *http.Request) {
 	var destLabel string
 	var requestStart time.Time
 
-	if writeMethods[r.Method] {
+	if writeMethods[r.Method] && !n.disableWriteRedirect {
 		dest = n.primary
 		destLabel = "primary"
 	} else {
@@ -186,7 +189,7 @@ func (n *NodeProxy) handle(w http.ResponseWriter, r *http.Request) {
 
 	//log.Printf("[proxy:%s] %s %s → %s (%s)", n.role, r.Method, r.URL.Path, destLabel, dest)
 
-	if writeMethods[r.Method] && n.lockFn != nil {
+	if writeMethods[r.Method] && !n.disableWriteRedirect && n.lockFn != nil {
 		//log.Printf("[proxy:%s] acquiring lock", n.role)
 		n.lockFn()
 		requestStart = time.Now()
@@ -195,7 +198,7 @@ func (n *NodeProxy) handle(w http.ResponseWriter, r *http.Request) {
 
 	rp := httputil.NewSingleHostReverseProxy(dest)
 	rp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		if writeMethods[r.Method] && n.unlockFn != nil {
+		if writeMethods[r.Method] && !n.disableWriteRedirect && n.unlockFn != nil {
 			//log.Printf("[proxy:%s] releasing lock via error handler", n.role)
 			n.unlockFn()
 		}

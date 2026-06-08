@@ -41,11 +41,15 @@ type Config struct {
 
 	LogFuseRust bool
 	LogProxy    bool
+
+	// in the Config struct, add:
+	DisableWriteRedirect bool
+	DisableRenewer       bool
 }
 
 func DefaultConfig() Config {
 	return Config{
-		Image:        "bookcatalog-nd:4",
+		Image:        "michael2718/bookcatalog-nd:4",
 		AppPort:      80,
 		DBType:       "sqlite",
 		DBInitWait:   30 * time.Second,
@@ -73,5 +77,7 @@ func DefaultConfig() Config {
 
 		LogFuseRust: false,
 		LogProxy:    false,
+		DisableWriteRedirect: false,
+		DisableRenewer:       false,
 	}
 }
